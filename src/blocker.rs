@@ -21,9 +21,14 @@ pub fn get_blocked_domains(level: u8) -> Vec<&'static str> {
         "perplexity.ai",
         "www.perplexity.ai",
         "poe.com",
+        "deepseek.com",
+        "www.deepseek.com",
         "chat.deepseek.com",
         "copilot.microsoft.com",
         "grok.com",
+        "chat.qwen.ai",
+        "mistral.ai",
+        "chat.mistral.ai",
     ];
 
     if level >= 2 {
@@ -94,15 +99,16 @@ pub fn build_hosts_content(existing: &str, level: u8) -> String {
     format!("{}{}", clean_content.trim_end(), block_section)
 }
 
-/// Ghi đè file hosts an toàn (chỉ ghi khi nội dung có thay đổi)
-pub fn apply_hosts_block(level: u8) -> std::io::Result<()> {
+/// Ghi đè file hosts an toàn (trả về true nếu file có thay đổi / được vá lại)
+pub fn apply_hosts_block(level: u8) -> std::io::Result<bool> {
     let path = hosts_file_path();
     let content = fs::read_to_string(path).unwrap_or_default();
     let desired = build_hosts_content(&content, level);
     if content != desired {
         fs::write(path, desired)?;
+        return Ok(true);
     }
-    Ok(())
+    Ok(false)
 }
 
 pub fn clear_hosts_block() -> std::io::Result<()> {
@@ -124,7 +130,6 @@ pub fn kill_local_ai_processes(sys: &mut System) -> Vec<String> {
     for (_pid, process) in sys.processes() {
         let proc_name = process.name().to_string_lossy().to_lowercase();
         if targets.iter().any(|&t| proc_name.contains(t)) && process.kill() {
-            println!("[WATCHDOG] Đã buộc dừng tiến trình AI nội bộ: {}", proc_name);
             killed.push(proc_name);
         }
     }

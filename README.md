@@ -27,7 +27,7 @@
 
 ### Danh sách domain & tiến trình bị chặn
 
-- **Level 1 (Web UI):** `chatgpt.com`, `chat.openai.com`, `claude.ai`, `gemini.google.com`, `aistudio.google.com`, `perplexity.ai`, `www.perplexity.ai`, `poe.com`, `chat.deepseek.com`, `copilot.microsoft.com`, `grok.com`
+- **Level 1 (Web UI):** `chatgpt.com`, `chat.openai.com`, `claude.ai`, `gemini.google.com`, `aistudio.google.com`, `perplexity.ai`, `www.perplexity.ai`, `poe.com`, `deepseek.com`, `www.deepseek.com`, `chat.deepseek.com`, `copilot.microsoft.com`, `grok.com`, `chat.qwen.ai`, `mistral.ai`, `chat.mistral.ai`
 - **Level 2 (+ API & Local LLM):**
   - Domain API: `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, `api.deepseek.com`, `api.together.xyz`, `api.groq.com`, `openrouter.ai`
   - Tiến trình Local LLM bị kill tự động: `ollama`, `lmstudio`, `llama-server`, `jan`, `koboldcpp`
@@ -96,12 +96,18 @@ File thực thi sau khi biên dịch nằm tại:
    ```powershell
    cd C:\AntiAI
    ```
-3. Bắt đầu phiên khóa AI:
+3. **Chế độ Menu tương tác (khuyên dùng — dễ nhất):**
+   Chỉ cần chạy không tham số (hoặc chuột phải `zero-ai.exe` -> *Run as administrator*):
+   ```powershell
+   .\target\release\zero-ai.exe
+   ```
+   Menu sẽ hiển thị sẵn **Hồ sơ XP + Thanh tiến độ lên hạng**, cho phép bạn chọn phím `[1]–[4]` để bắt đầu phiên, xem danh sách domain chặn, đổi thưởng hoặc dừng phiên mà không cần nhớ lệnh.
+4. **Hoặc chạy nhanh bằng dòng lệnh (CLI):**
    ```powershell
    # Level 2 (mặc định) trong 60 phút
    .\target\release\zero-ai.exe start
 
-   # Level 3 (Ironclad - khóa cứng) trong 90 phút
+   # Level 3 (Ironclad - khóa cứng) trong 90 phút (hiển thị Live Dashboard đếm ngược từng giây)
    .\target\release\zero-ai.exe start --level 3 --minutes 90
 
    # Level 1 (Soft) trong 30 phút

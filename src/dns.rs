@@ -1,6 +1,9 @@
 use crate::blocker::is_domain_blocked;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use tokio::net::UdpSocket;
+use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::{timeout, Duration};
 
 const DNS_HEADER_LEN: usize = 12;
@@ -79,27 +82,33 @@ pub fn build_sinkhole_response(query: &[u8], qtype: u16, question_end: usize) ->
     resp
 }
 
-pub async fn run_dns_sinkhole(level: u8, port: u16, upstream: String) {
+pub async fn run_dns_sinkhole(
+    level: u8,
+    port: u16,
+    upstream: String,
+    blocked_counter: Arc<AtomicU64>,
+    log_tx: UnboundedSender<String>,
+) {
     let bind_addr = format!("0.0.0.0:{}", port);
     let socket = match UdpSocket::bind(&bind_addr).await {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("[DNS SINKHOLE] Không thể mở cổng {}: {}", bind_addr, e);
+            let _ = log_tx.send(format!("[DNS LỖI] Không thể mở cổng {}: {}", bind_addr, e));
             return;
         }
     };
     let upstream_addr: SocketAddr = match upstream.parse() {
         Ok(addr) => addr,
         Err(e) => {
-            eprintln!("[DNS SINKHOLE] Địa chỉ upstream không hợp lệ ({}): {}", upstream, e);
+            let _ = log_tx.send(format!("[DNS LỖI] Upstream không hợp lệ ({}): {}", upstream, e));
             return;
         }
     };
 
-    println!(
-        "🌐 DNS Sinkhole đang lắng nghe tại {} (upstream: {})",
+    let _ = log_tx.send(format!(
+        "[DNS] Đang lắng nghe tại {} (upstream: {})",
         bind_addr, upstream_addr
-    );
+    ));
 
     let mut buf = [0u8; 512];
     loop {
@@ -112,7 +121,8 @@ pub async fn run_dns_sinkhole(level: u8, port: u16, upstream: String) {
             if is_domain_blocked(&qname, level) {
                 let resp = build_sinkhole_response(packet, qtype, q_end);
                 let _ = socket.send_to(&resp, client_addr).await;
-                println!("[DNS BLOCK] Chặn truy vấn từ {}: {}", client_addr.ip(), qname);
+                blocked_counter.fetch_add(1, Ordering::Relaxed);
+                let _ = log_tx.send(format!("[DNS BLOCK] {}: {}", client_addr.ip(), qname));
                 continue;
             }
         }
