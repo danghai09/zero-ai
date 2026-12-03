@@ -1,4 +1,4 @@
-use crate::ledger::{calculate_xp, Ledger, Session};
+use crate::ledger::{calculate_xp, format_level, is_locked_level, Ledger, Session};
 use chrono::{Local, Utc};
 use std::io::{self, Write};
 
@@ -40,10 +40,16 @@ pub fn clear_screen() {
 
 pub fn format_duration_hms(total_secs: i64) -> String {
     let secs = total_secs.max(0);
-    let h = secs / 3600;
-    let m = (secs % 3600) / 60;
-    let s = secs % 60;
-    format!("{:02}:{:02}:{:02}", h, m, s)
+    let days = secs / 86400;
+    let rem = secs % 86400;
+    let h = rem / 3600;
+    let m = (rem % 3600) / 60;
+    let s = rem % 60;
+    if days > 0 {
+        format!("{} ngày {:02}:{:02}:{:02}", days, h, m, s)
+    } else {
+        format!("{:02}:{:02}:{:02}", h, m, s)
+    }
 }
 
 pub fn format_minutes_human(mins: u64) -> String {
@@ -70,10 +76,12 @@ pub fn progress_bar(ratio: f64, width: usize) -> String {
     )
 }
 
-pub fn level_badge(level: u8) -> String {
-    match level {
-        1 => format!("{}LEVEL 1 (SOFT - 1.0x XP){}", CYAN, RESET),
-        2 => format!("{}LEVEL 2 (STRICT - 2.5x XP){}", YELLOW, RESET),
+pub fn level_badge(level: f32) -> String {
+    match format_level(level) {
+        "1" => format!("{}LEVEL 1 (SOFT - 1.0x XP){}", CYAN, RESET),
+        "2" => format!("{}LEVEL 2 (STRICT - 2.5x XP){}", YELLOW, RESET),
+        "2.5" => format!("{}LEVEL 2.5 (STRICT LOCKED - 3.5x XP){}", RED, RESET),
+        "2.5*" => format!("{}LEVEL 2.5* (MULTI-DAY REBOOT LOCK - 4.0x XP){}", MAGENTA, RESET),
         _ => format!("{}LEVEL 3 (IRONCLAD - 5.0x XP){}", RED, RESET),
     }
 }
@@ -209,9 +217,14 @@ pub fn render_live_dashboard(session: &Session, stats: &LiveStats) {
         BOLD, BLUE, RESET
     );
     println!("  Chế độ       : {}", level_badge(session.level));
+    let dur_display = if session.duration_minutes >= 1440 && session.duration_minutes % 1440 == 0 {
+        format!("{} ngày ({} phút)", session.duration_minutes / 1440, session.duration_minutes)
+    } else {
+        format!("{} phút", session.duration_minutes)
+    };
     println!(
-        "  Thời lượng   : {} phút (kết thúc lúc {})",
-        session.duration_minutes,
+        "  Thời lượng   : {} (kết thúc lúc {})",
+        dur_display,
         session
             .end_time
             .with_timezone(&Local)
@@ -231,11 +244,16 @@ pub fn render_live_dashboard(session: &Session, stats: &LiveStats) {
     );
     println!();
     println!("  {}Trạng thái lá chắn:{}", BOLD, RESET);
+    let fb_label = if session.block_facebook {
+        " + Facebook"
+    } else {
+        ""
+    };
     println!(
-        "    {}●{} Hosts Blocker : {}ĐANG BẬT{} ({} domain | đã tự vá {} lần)",
-        GREEN, RESET, GREEN, RESET, stats.domain_count, stats.hosts_repairs
+        "    {}●{} Hosts Blocker : {}ĐANG BẬT{} ({} domain{} | đã tự vá {} lần)",
+        GREEN, RESET, GREEN, RESET, stats.domain_count, fb_label, stats.hosts_repairs
     );
-    if session.level >= 2 {
+    if session.level >= 2.0 {
         println!(
             "    {}●{} Local LLM Kill: {}ĐANG BẬT{} (đã chặn {} tiến trình)",
             GREEN, RESET, GREEN, RESET, stats.killed_procs
@@ -257,12 +275,20 @@ pub fn render_live_dashboard(session: &Session, stats: &LiveStats) {
             DIM, RESET, DIM, RESET
         );
     }
+    if session.persist_reboot {
+        println!(
+            "    {}●{} Reboot Guard  : {}ĐANG BẬT{} (tắt máy bật lại vẫn tự chạy tiếp)",
+            GREEN, RESET, GREEN, RESET
+        );
+    }
 
     println!();
-    if session.level == 3 {
+    if is_locked_level(session.level) {
         println!(
-            "  {}🔒 IRONCLAD ACTIVE: Lệnh 'stop' và Ctrl+C đều bị khóa cứng!{}",
-            RED, RESET
+            "  {}🔒 KHÓA CỨNG (Level {}): Lệnh 'stop' và Ctrl+C đều bị khóa cứng!{}",
+            RED,
+            format_level(session.level),
+            RESET
         );
     } else {
         println!(

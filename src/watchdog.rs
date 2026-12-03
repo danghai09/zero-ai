@@ -1,8 +1,11 @@
 use crate::blocker::{
-    apply_hosts_block, clear_hosts_block, get_blocked_domains, kill_local_ai_processes,
+    apply_hosts_block, clear_hosts_block, disable_autostart, get_effective_blocked_domains,
+    kill_local_ai_processes,
 };
 use crate::dns::run_dns_sinkhole;
-use crate::ledger::{calculate_xp, load_ledger, save_ledger, Session};
+use crate::ledger::{
+    calculate_xp, format_level, is_locked_level, load_ledger, save_ledger, Session,
+};
 use crate::ui::{render_live_dashboard, LiveStats, BOLD, GREEN, RESET, YELLOW};
 use chrono::{Local, Utc};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -31,17 +34,18 @@ pub async fn run_daemon(
 
     let dns_handle = if enable_dns {
         let level = session.level;
+        let block_facebook = session.block_facebook;
         let counter = Arc::clone(&dns_blocked);
         let tx = log_tx.clone();
         Some(tokio::spawn(async move {
-            run_dns_sinkhole(level, dns_port, dns_upstream, counter, tx).await;
+            run_dns_sinkhole(level, block_facebook, dns_port, dns_upstream, counter, tx).await;
         }))
     } else {
         None
     };
 
     let mut stats = LiveStats {
-        domain_count: get_blocked_domains(session.level).len(),
+        domain_count: get_effective_blocked_domains(session.level, session.block_facebook).len(),
         hosts_repairs: 0,
         killed_procs: 0,
         dns_enabled: enable_dns,
@@ -56,6 +60,9 @@ pub async fn run_daemon(
         let now = Utc::now();
         if now >= session.end_time {
             let _ = clear_hosts_block();
+            if session.persist_reboot {
+                disable_autostart();
+            }
             let mut ledger = load_ledger();
             let earned_xp = calculate_xp(session.duration_minutes, session.level);
             ledger.total_xp += earned_xp;
@@ -83,7 +90,7 @@ pub async fn run_daemon(
 
         // Thực thi watchdog mỗi 3 giây (và ngay ở tick 0)
         if tick % 3 == 0 {
-            match apply_hosts_block(session.level) {
+            match apply_hosts_block(session.level, session.block_facebook) {
                 Ok(true) => {
                     if tick > 0 {
                         stats.hosts_repairs += 1;
@@ -111,7 +118,7 @@ pub async fn run_daemon(
                 }
             }
 
-            if session.level >= 2 {
+            if session.level >= 2.0 {
                 let killed = kill_local_ai_processes(&mut sys);
                 for proc_name in killed {
                     stats.killed_procs += 1;
@@ -135,17 +142,24 @@ pub async fn run_daemon(
         tokio::select! {
             _ = sleep(TokioDuration::from_secs(1)) => {}
             _ = tokio::signal::ctrl_c() => {
-                if session.level == 3 && Utc::now() < session.end_time {
+                if is_locked_level(session.level) && Utc::now() < session.end_time {
                     let rem = (session.end_time - Utc::now()).num_minutes() + 1;
                     push_log(
                         &mut stats.logs,
-                        format!("🚫 Chặn Ctrl+C (Level 3 Ironclad)! Còn ~{} phút.", rem),
+                        format!(
+                            "🚫 Chặn Ctrl+C (Level {})! Còn ~{} phút.",
+                            format_level(session.level),
+                            rem
+                        ),
                     );
                 } else {
                     let mut ledger = load_ledger();
                     ledger.active_session = None;
                     save_ledger(&ledger);
                     let _ = clear_hosts_block();
+                    if session.persist_reboot {
+                        disable_autostart();
+                    }
                     println!("\n⚠️ Đã dừng phiên qua Ctrl+C và khôi phục mạng. Không nhận được XP.");
                     break;
                 }

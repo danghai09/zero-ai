@@ -83,7 +83,8 @@ pub fn build_sinkhole_response(query: &[u8], qtype: u16, question_end: usize) ->
 }
 
 pub async fn run_dns_sinkhole(
-    level: u8,
+    level: f32,
+    block_facebook: bool,
     port: u16,
     upstream: String,
     blocked_counter: Arc<AtomicU64>,
@@ -118,7 +119,7 @@ pub async fn run_dns_sinkhole(
         let packet = &buf[..len];
 
         if let Some((qname, qtype, q_end)) = parse_dns_question(packet) {
-            if is_domain_blocked(&qname, level) {
+            if is_domain_blocked(&qname, level, block_facebook) {
                 let resp = build_sinkhole_response(packet, qtype, q_end);
                 let _ = socket.send_to(&resp, client_addr).await;
                 blocked_counter.fetch_add(1, Ordering::Relaxed);

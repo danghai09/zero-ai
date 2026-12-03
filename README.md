@@ -23,6 +23,8 @@
 | --- | --- | --- | --- |
 | **Level 1 (Soft)** | Chặn Web UI AI phổ biến | Cho phép dừng giữa chừng bằng `stop` hoặc `Ctrl+C` (mất XP phiên đó) | **1.0x XP / phút** |
 | **Level 2 (Strict)** | Web UI + AI API endpoints + Tự động kill Local LLM | Watchdog kiểm tra & ghi đè lại file `hosts` mỗi **3 giây** nếu bị sửa tay | **2.5x XP / phút** |
+| **Level 2.5 (Locked)** | Giống **Level 2** (chưa chặn mirror/IDE như Level 3) | **Khóa cứng thời gian**: Từ chối lệnh `stop` và chặn `Ctrl+C` đến khi hết giờ | **3.5x XP / phút** |
+| **Level 2.5\* (Multi-Day)** | Giống **Level 2** nhưng khóa theo **số ngày** (`--days`) | **Khóa cứng + Reboot Guard**: Cấm `stop`/`Ctrl+C` và tự chạy tiếp khi tắt máy bật lại (Windows Task Scheduler) | **4.0x XP / phút** |
 | **Level 3 (Ironclad)** | Toàn bộ Level 2 + Mirror / Wrapper / Coding AI | **Khóa cứng thời gian**: Từ chối lệnh `stop` và chặn `Ctrl+C` cho đến khi hết giờ | **5.0x XP / phút** |
 
 ### Danh sách domain & tiến trình bị chặn
@@ -109,6 +111,12 @@ File thực thi sau khi biên dịch nằm tại:
 
    # Level 3 (Ironclad - khóa cứng) trong 90 phút (hiển thị Live Dashboard đếm ngược từng giây)
    .\target\release\zero-ai.exe start --level 3 --minutes 90
+
+   # Khóa cứng dài ngày (Level 2.5*): khóa 7 ngày, tắt máy bật lại vẫn tự chạy tiếp
+   .\target\release\zero-ai.exe start --level 2.5* --days 7
+
+   # Khóa kèm chặn thêm facebook.com (tùy chọn --facebook)
+   .\target\release\zero-ai.exe start --level 2 --minutes 60 --facebook
 
    # Level 1 (Soft) trong 30 phút
    .\target\release\zero-ai.exe start -l 1 -m 30

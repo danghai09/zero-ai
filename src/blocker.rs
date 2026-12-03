@@ -1,4 +1,5 @@
 use std::fs;
+use std::process::Command;
 use sysinfo::{ProcessesToUpdate, System};
 
 pub const MARKER_START: &str = "# >>> ZERO-AI-BLOCK-START";
@@ -11,7 +12,7 @@ pub fn hosts_file_path() -> &'static str {
     return "/etc/hosts";
 }
 
-pub fn get_blocked_domains(level: u8) -> Vec<&'static str> {
+pub fn get_blocked_domains(level: f32) -> Vec<&'static str> {
     let mut domains = vec![
         "chatgpt.com",
         "chat.openai.com",
@@ -31,7 +32,7 @@ pub fn get_blocked_domains(level: u8) -> Vec<&'static str> {
         "chat.mistral.ai",
     ];
 
-    if level >= 2 {
+    if level >= 2.0 {
         domains.extend_from_slice(&[
             "api.openai.com",
             "api.anthropic.com",
@@ -43,7 +44,7 @@ pub fn get_blocked_domains(level: u8) -> Vec<&'static str> {
         ]);
     }
 
-    if level >= 3 {
+    if level >= 3.0 {
         domains.extend_from_slice(&[
             "huggingface.co",
             "character.ai",
@@ -58,14 +59,33 @@ pub fn get_blocked_domains(level: u8) -> Vec<&'static str> {
     domains
 }
 
-pub fn is_domain_blocked(domain: &str, level: u8) -> bool {
+pub const FACEBOOK_DOMAINS: &[&str] = &[
+    "facebook.com",
+    "www.facebook.com",
+    "m.facebook.com",
+    "web.facebook.com",
+    "fb.com",
+    "www.fb.com",
+];
+
+pub fn get_effective_blocked_domains(level: f32, block_facebook: bool) -> Vec<&'static str> {
+    let mut domains = get_blocked_domains(level);
+    if block_facebook {
+        domains.extend_from_slice(FACEBOOK_DOMAINS);
+    }
+    domains
+}
+
+pub fn is_domain_blocked(domain: &str, level: f32, block_facebook: bool) -> bool {
     let normalized = domain.trim_end_matches('.').to_lowercase();
     if normalized.is_empty() {
         return false;
     }
-    get_blocked_domains(level).iter().any(|&blocked| {
-        normalized == blocked || normalized.ends_with(&format!(".{}", blocked))
-    })
+    get_effective_blocked_domains(level, block_facebook)
+        .iter()
+        .any(|&blocked| {
+            normalized == blocked || normalized.ends_with(&format!(".{}", blocked))
+        })
 }
 
 pub fn remove_block_section(content: &str) -> String {
@@ -88,9 +108,9 @@ pub fn remove_block_section(content: &str) -> String {
     result
 }
 
-pub fn build_hosts_content(existing: &str, level: u8) -> String {
+pub fn build_hosts_content(existing: &str, level: f32, block_facebook: bool) -> String {
     let clean_content = remove_block_section(existing);
-    let domains = get_blocked_domains(level);
+    let domains = get_effective_blocked_domains(level, block_facebook);
     let mut block_section = format!("\n{}\n", MARKER_START);
     for domain in domains {
         block_section.push_str(&format!("0.0.0.0 {}\n::1 {}\n", domain, domain));
@@ -100,10 +120,10 @@ pub fn build_hosts_content(existing: &str, level: u8) -> String {
 }
 
 /// Ghi đè file hosts an toàn (trả về true nếu file có thay đổi / được vá lại)
-pub fn apply_hosts_block(level: u8) -> std::io::Result<bool> {
+pub fn apply_hosts_block(level: f32, block_facebook: bool) -> std::io::Result<bool> {
     let path = hosts_file_path();
     let content = fs::read_to_string(path).unwrap_or_default();
-    let desired = build_hosts_content(&content, level);
+    let desired = build_hosts_content(&content, level, block_facebook);
     if content != desired {
         fs::write(path, desired)?;
         return Ok(true);
@@ -136,27 +156,79 @@ pub fn kill_local_ai_processes(sys: &mut System) -> Vec<String> {
     killed
 }
 
+const AUTOSTART_TASK_NAME: &str = "ZeroAI-Watchdog";
+
+/// Đăng ký tự động chạy lại `zero-ai resume` khi đăng nhập Windows (yêu cầu quyền Admin)
+pub fn enable_autostart() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let task_cmd = format!("\"{}\" resume", exe.display());
+        let output = Command::new("schtasks")
+            .args([
+                "/Create",
+                "/TN",
+                AUTOSTART_TASK_NAME,
+                "/TR",
+                &task_cmd,
+                "/SC",
+                "ONLOGON",
+                "/RL",
+                "HIGHEST",
+                "/F",
+            ])
+            .output()
+            .map_err(|e| format!("Không thể gọi schtasks: {}", e))?;
+
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("schtasks lỗi: {}", err.trim()));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Tự khởi động sau reboot hiện mới hỗ trợ tự động trên Windows (Task Scheduler).".to_string())
+    }
+}
+
+/// Gỡ bỏ tác vụ tự động chạy khi hoàn thành hoặc dừng phiên
+pub fn disable_autostart() {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("schtasks")
+            .args(["/Delete", "/TN", AUTOSTART_TASK_NAME, "/F"])
+            .output();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn test_domain_levels() {
-        assert!(is_domain_blocked("chatgpt.com", 1));
-        assert!(is_domain_blocked("sub.chatgpt.com", 1));
-        assert!(!is_domain_blocked("api.openai.com", 1));
-        assert!(is_domain_blocked("api.openai.com", 2));
-        assert!(!is_domain_blocked("cursor.sh", 2));
-        assert!(is_domain_blocked("cursor.sh", 3));
-        assert!(!is_domain_blocked("rust-lang.org", 3));
+        assert!(is_domain_blocked("chatgpt.com", 1.0, false));
+        assert!(is_domain_blocked("sub.chatgpt.com", 1.0, false));
+        assert!(!is_domain_blocked("api.openai.com", 1.0, false));
+        assert!(is_domain_blocked("api.openai.com", 2.0, false));
+        assert!(is_domain_blocked("api.openai.com", 2.5, false));
+        assert!(!is_domain_blocked("cursor.sh", 2.0, false));
+        assert!(!is_domain_blocked("cursor.sh", 2.5, false));
+        assert!(is_domain_blocked("cursor.sh", 3.0, false));
+        assert!(!is_domain_blocked("rust-lang.org", 3.0, false));
+        assert!(!is_domain_blocked("facebook.com", 3.0, false));
+        assert!(is_domain_blocked("facebook.com", 1.0, true));
+        assert!(is_domain_blocked("m.facebook.com", 1.0, true));
     }
 
     #[test]
     fn test_hosts_section_roundtrip() {
         let original = "127.0.0.1 localhost\n::1 localhost\n";
-        let blocked = build_hosts_content(original, 2);
+        let blocked = build_hosts_content(original, 2.5, true);
         assert!(blocked.contains(MARKER_START));
         assert!(blocked.contains("0.0.0.0 api.openai.com"));
+        assert!(blocked.contains("0.0.0.0 facebook.com"));
         assert!(blocked.contains("127.0.0.1 localhost"));
 
         let restored = format!("{}\n", remove_block_section(&blocked).trim_end());

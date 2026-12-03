@@ -8,10 +8,61 @@ const SECRET_SALT: &str = "ZERO_AI_ANTI_TAMPER_SALT_2026";
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Session {
-    pub level: u8,
+    pub level: f32,
     pub start_time: DateTime<Utc>,
     pub end_time: DateTime<Utc>,
     pub duration_minutes: i64,
+    #[serde(default)]
+    pub block_facebook: bool,
+    #[serde(default)]
+    pub persist_reboot: bool,
+    #[serde(default)]
+    pub enable_dns: bool,
+    #[serde(default = "default_dns_port")]
+    pub dns_port: u16,
+    #[serde(default = "default_dns_upstream")]
+    pub dns_upstream: String,
+}
+
+fn default_dns_port() -> u16 {
+    53
+}
+
+fn default_dns_upstream() -> String {
+    "1.1.1.1:53".to_string()
+}
+
+pub fn parse_level(input: &str) -> Option<f32> {
+    match input.trim() {
+        "1" | "1.0" => Some(1.0),
+        "2" | "2.0" => Some(2.0),
+        "2.5" => Some(2.5),
+        "2.5*" => Some(2.6),
+        "3" | "3.0" => Some(3.0),
+        _ => None,
+    }
+}
+
+pub fn format_level(level: f32) -> &'static str {
+    if (level - 1.0).abs() < 0.05 {
+        "1"
+    } else if (level - 2.0).abs() < 0.05 {
+        "2"
+    } else if (level - 2.5).abs() < 0.05 {
+        "2.5"
+    } else if (level - 2.6).abs() < 0.05 {
+        "2.5*"
+    } else {
+        "3"
+    }
+}
+
+pub fn is_locked_level(level: f32) -> bool {
+    level >= 2.49
+}
+
+pub fn is_persistent_level(level: f32) -> bool {
+    (level - 2.6).abs() < 0.05
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -40,11 +91,13 @@ impl Ledger {
         let mut hasher = Sha256::new();
         let session_sig = self.active_session.as_ref().map(|s| {
             format!(
-                "{}:{}:{}:{}",
-                s.level,
+                "{}:{}:{}:{}:{}:{}",
+                format_level(s.level),
                 s.start_time.timestamp(),
                 s.end_time.timestamp(),
-                s.duration_minutes
+                s.duration_minutes,
+                s.block_facebook,
+                s.persist_reboot
             )
         });
         let history_sig = self.redeemed_history.join("|");
@@ -96,19 +149,44 @@ impl Ledger {
     }
 }
 
-pub fn calculate_xp(minutes: i64, level: u8) -> u64 {
-    let multiplier = match level {
-        1 => 1.0,
-        2 => 2.5,
-        _ => 5.0,
+pub fn calculate_xp(minutes: i64, level: f32) -> u64 {
+    let multiplier = if level < 1.5 {
+        1.0
+    } else if level < 2.25 {
+        2.5
+    } else if level < 2.55 {
+        3.5
+    } else if level < 2.75 {
+        4.0
+    } else {
+        5.0
     };
     ((minutes.max(0) as f64) * multiplier).round() as u64
 }
 
 pub fn default_ledger_path() -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push("zero_ai_ledger.json");
-    path
+    #[cfg(target_os = "windows")]
+    let base_dir = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("ZeroAI");
+
+    #[cfg(not(target_os = "windows"))]
+    let base_dir = std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join(".local").join("share").join("zero-ai"))
+        .unwrap_or_else(std::env::temp_dir);
+
+    let _ = fs::create_dir_all(&base_dir);
+    let new_path = base_dir.join("zero_ai_ledger.json");
+
+    // Di chuyển dữ liệu từ file cũ trong thư mục tạm nếu có
+    if !new_path.exists() {
+        let legacy_path = std::env::temp_dir().join("zero_ai_ledger.json");
+        if legacy_path.exists() {
+            let _ = fs::copy(&legacy_path, &new_path);
+        }
+    }
+    new_path
 }
 
 pub fn load_ledger() -> Ledger {
@@ -161,10 +239,12 @@ mod tests {
 
     #[test]
     fn test_calculate_xp_tiers() {
-        assert_eq!(calculate_xp(60, 1), 60);
-        assert_eq!(calculate_xp(60, 2), 150);
-        assert_eq!(calculate_xp(90, 3), 450);
-        assert_eq!(calculate_xp(-10, 3), 0);
+        assert_eq!(calculate_xp(60, 1.0), 60);
+        assert_eq!(calculate_xp(60, 2.0), 150);
+        assert_eq!(calculate_xp(60, 2.5), 210);
+        assert_eq!(calculate_xp(60, 2.6), 240);
+        assert_eq!(calculate_xp(90, 3.0), 450);
+        assert_eq!(calculate_xp(-10, 3.0), 0);
     }
 
     #[test]
