@@ -30,6 +30,10 @@ pub fn get_blocked_domains(level: f32) -> Vec<&'static str> {
         "chat.qwen.ai",
         "mistral.ai",
         "chat.mistral.ai",
+        "google.com",
+        "www.google.com",
+        "notebook.google.com",
+        "notebooklm.google.com",
     ];
 
     if level >= 2.0 {
@@ -84,7 +88,11 @@ pub fn is_domain_blocked(domain: &str, level: f32, block_facebook: bool) -> bool
     get_effective_blocked_domains(level, block_facebook)
         .iter()
         .any(|&blocked| {
-            normalized == blocked || normalized.ends_with(&format!(".{}", blocked))
+            if blocked == "google.com" {
+                normalized == blocked
+            } else {
+                normalized == blocked || normalized.ends_with(&format!(".{}", blocked))
+            }
         })
 }
 
@@ -220,6 +228,12 @@ mod tests {
         assert!(!is_domain_blocked("facebook.com", 3.0, false));
         assert!(is_domain_blocked("facebook.com", 1.0, true));
         assert!(is_domain_blocked("m.facebook.com", 1.0, true));
+        assert!(is_domain_blocked("google.com", 1.0, false));
+        assert!(is_domain_blocked("www.google.com", 1.0, false));
+        assert!(is_domain_blocked("notebook.google.com", 1.0, false));
+        assert!(!is_domain_blocked("mail.google.com", 3.0, true));
+        assert!(!is_domain_blocked("drive.google.com", 3.0, true));
+        assert!(!is_domain_blocked("docs.google.com", 3.0, true));
     }
 
     #[test]

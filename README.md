@@ -29,7 +29,7 @@
 
 ### Danh sách domain & tiến trình bị chặn
 
-- **Level 1 (Web UI):** `chatgpt.com`, `chat.openai.com`, `claude.ai`, `gemini.google.com`, `aistudio.google.com`, `perplexity.ai`, `www.perplexity.ai`, `poe.com`, `deepseek.com`, `www.deepseek.com`, `chat.deepseek.com`, `copilot.microsoft.com`, `grok.com`, `chat.qwen.ai`, `mistral.ai`, `chat.mistral.ai`
+- **Level 1 (Web UI):** `chatgpt.com`, `chat.openai.com`, `claude.ai`, `gemini.google.com`, `aistudio.google.com`, `perplexity.ai`, `www.perplexity.ai`, `poe.com`, `deepseek.com`, `www.deepseek.com`, `chat.deepseek.com`, `copilot.microsoft.com`, `grok.com`, `chat.qwen.ai`, `mistral.ai`, `chat.mistral.ai`, `google.com`, `www.google.com`, `notebook.google.com`, `notebooklm.google.com` *(chỉ chặn đúng domain Google liệt kê, các dịch vụ khác như `mail.google.com`, `drive.google.com`, `docs.google.com` không bị chặn)*
 - **Level 2 (+ API & Local LLM):**
   - Domain API: `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, `api.deepseek.com`, `api.together.xyz`, `api.groq.com`, `openrouter.ai`
   - Tiến trình Local LLM bị kill tự động: `ollama`, `lmstudio`, `llama-server`, `jan`, `koboldcpp`
